@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Sistem Deteksi Hate Speech menggunakan algoritma SVM untuk menganalisis teks Bahasa Indonesia-Inggris campuran di media sosial TikTok.">
+    <title>Deteksi Hate Speech — SVM Classifier</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg>">
+</head>
+<body>
+    <div class="app-container">
+
+        <!-- ==================== HEADER ==================== -->
+        <header class="header" id="header">
+            <div class="header__icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                </svg>
+            </div>
+            <h1 class="header__title">Hate Speech Detector</h1>
+            <p class="header__subtitle">
+                Analisis teks untuk mendeteksi ujaran kebencian menggunakan
+                algoritma <strong>Support Vector Machine (SVM)</strong>
+            </p>
+            <div class="header__badge">
+                <span class="header__badge-dot"></span>
+                Model SVM Aktif · TF-IDF Vectorizer
+            </div>
+        </header>
+
+        <!-- ==================== INPUT ==================== -->
+        <section class="input-card" id="input-section">
+            <label for="input-text" class="input-card__label">Masukkan Teks</label>
+            <textarea
+                id="input-text"
+                class="input-card__textarea"
+                placeholder="Ketik atau tempel teks yang ingin dianalisis..."
+                maxlength="5000"
+                rows="5"
+            ></textarea>
+            <div class="input-card__footer">
+                <span class="input-card__char-count" id="char-count">0 / 5000</span>
+                <button class="btn btn--primary" id="btn-analyze" type="button">
+                    <span class="btn__spinner"></span>
+                    <span class="btn__text">
+                        <svg class="btn__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        Analisis Teks
+                    </span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== ERROR ==================== -->
+        <div class="error-card" id="error-card">
+            <svg class="error-card__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                <line x1="12" y1="9" x2="12" y2="13"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+            <span class="error-card__text" id="error-text"></span>
+        </div>
+
+        <!-- ==================== RESULT ==================== -->
+        <section class="result-card" id="result-card">
+            <!-- Verdict -->
+            <div class="result-card__verdict" id="verdict-banner">
+                <div class="result-card__verdict-icon" id="verdict-icon"></div>
+                <div>
+                    <div class="result-card__verdict-label" id="verdict-label"></div>
+                    <div class="result-card__verdict-desc" id="verdict-desc"></div>
+                </div>
+            </div>
+
+            <!-- Confidence -->
+            <div class="confidence-meter">
+                <div class="confidence-meter__header">
+                    <span class="confidence-meter__label">Confidence Level</span>
+                    <span class="confidence-meter__value" id="confidence-value">0%</span>
+                </div>
+                <div class="confidence-meter__bar">
+                    <div class="confidence-meter__fill" id="confidence-fill"></div>
+                </div>
+            </div>
+
+            <!-- Details -->
+            <div class="result-card__details">
+                <div class="detail-section">
+                    <div class="detail-section__label">Teks Original</div>
+                    <div class="detail-section__content" id="detail-original"></div>
+                </div>
+                <div class="detail-section">
+                    <div class="detail-section__label">Teks Setelah Preprocessing</div>
+                    <div class="detail-section__content detail-section__content--mono" id="detail-processed"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== HISTORY ==================== -->
+        <section class="history-section" id="history-section">
+            <div class="history-section__header">
+                <span class="history-section__title">Riwayat Analisis</span>
+                <button class="history-section__clear" id="btn-clear-history" type="button">
+                    Hapus Semua
+                </button>
+            </div>
+            <ul class="history-list" id="history-list">
+                <li class="history-empty" id="history-empty">Belum ada riwayat analisis</li>
+            </ul>
+        </section>
+
+        <!-- ==================== FOOTER ==================== -->
+        <footer class="footer">
+            <p class="footer__text">
+                Sistem Deteksi Hate Speech &middot; SVM Classifier &middot;
+                Bahasa Indonesia-Inggris Campuran
+            </p>
+        </footer>
+    </div>
+
+    <script>
+        // ============================================================
+        // DOM ELEMENTS
+        // ============================================================
+        const inputText = document.getElementById('input-text');
+        const charCount = document.getElementById('char-count');
+        const btnAnalyze = document.getElementById('btn-analyze');
+        const resultCard = document.getElementById('result-card');
+        const errorCard = document.getElementById('error-card');
+        const errorText = document.getElementById('error-text');
+        const verdictBanner = document.getElementById('verdict-banner');
+        const verdictIcon = document.getElementById('verdict-icon');
+        const verdictLabel = document.getElementById('verdict-label');
+        const verdictDesc = document.getElementById('verdict-desc');
+        const confidenceValue = document.getElementById('confidence-value');
+        const confidenceFill = document.getElementById('confidence-fill');
+        const detailOriginal = document.getElementById('detail-original');
+        const detailProcessed = document.getElementById('detail-processed');
+        const historyList = document.getElementById('history-list');
+        const historyEmpty = document.getElementById('history-empty');
+        const btnClearHistory = document.getElementById('btn-clear-history');
+
+        let history = [];
+
+        // ============================================================
+        // CHARACTER COUNTER
+        // ============================================================
+        inputText.addEventListener('input', () => {
+            const len = inputText.value.length;
+            charCount.textContent = `${len} / 5000`;
+        });
+
+        // ============================================================
+        // KEYBOARD SHORTCUT  (Ctrl + Enter)
+        // ============================================================
+        inputText.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                btnAnalyze.click();
+            }
+        });
+
+        // ============================================================
+        // ANALYZE
+        // ============================================================
+        btnAnalyze.addEventListener('click', async () => {
+            const text = inputText.value.trim();
+
+            // Hide previous results
+            resultCard.classList.remove('visible');
+            errorCard.classList.remove('visible');
+
+            if (!text) {
+                showError('Silakan masukkan teks terlebih dahulu.');
+                return;
+            }
+
+            setLoading(true);
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text }),
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || data.error) {
+                    showError(data.error || 'Terjadi kesalahan pada server.');
+                    return;
+                }
+
+                displayResult(data);
+                addHistory(data);
+
+            } catch (err) {
+                showError('Gagal terhubung ke server. Pastikan server berjalan.');
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        // ============================================================
+        // DISPLAY RESULT
+        // ============================================================
+        function displayResult(data) {
+            const isHate = data.prediction === 1;
+
+            // Verdict
+            verdictBanner.className = `result-card__verdict result-card__verdict--${isHate ? 'hate' : 'safe'}`;
+            
+            const svgSafe = `<svg class="icon-verdict" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                <polyline points="22 4 12 14.01 9 11.01"/>
+            </svg>`;
+            const svgHate = `<svg class="icon-verdict" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>`;
+            verdictIcon.innerHTML = isHate ? svgHate : svgSafe;
+
+            verdictLabel.textContent = data.label;
+            verdictDesc.textContent = isHate
+                ? 'Teks terdeteksi mengandung ujaran kebencian.'
+                : 'Teks tidak mengandung ujaran kebencian.';
+
+            // Confidence
+            confidenceValue.textContent = `${data.confidence}%`;
+            confidenceFill.className = `confidence-meter__fill confidence-meter__fill--${isHate ? 'hate' : 'safe'}`;
+
+            // Animate confidence bar
+            requestAnimationFrame(() => {
+                confidenceFill.style.width = '0%';
+                requestAnimationFrame(() => {
+                    confidenceFill.style.width = `${data.confidence}%`;
+                });
+            });
+
+            // Details
+            detailOriginal.textContent = data.original_text;
+            detailProcessed.textContent = data.processed_text;
+
+            // Show card
+            resultCard.classList.add('visible');
+
+            // Scroll to result
+            setTimeout(() => {
+                resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 100);
+        }
+
+        // ============================================================
+        // HISTORY
+        // ============================================================
+        function addHistory(data) {
+            history.unshift({
+                text: data.original_text,
+                label: data.label,
+                prediction: data.prediction,
+            });
+
+            // Keep last 10 items
+            if (history.length > 10) history.pop();
+
+            renderHistory();
+        }
+
+        function renderHistory() {
+            if (history.length === 0) {
+                historyList.innerHTML = '<li class="history-empty">Belum ada riwayat analisis</li>';
+                return;
+            }
+
+            historyList.innerHTML = history
+                .map((item, i) => {
+                    const isHate = item.prediction === 1;
+                    const cls = isHate ? 'hate' : 'safe';
+                    const truncated = item.text.length > 80
+                        ? item.text.substring(0, 80) + '…'
+                        : item.text;
+                    return `
+                        <li class="history-item" data-index="${i}" style="animation-delay:${i * 50}ms" title="Klik untuk menganalisis ulang">
+                            <span class="history-item__indicator history-item__indicator--${cls}"></span>
+                            <span class="history-item__text">${escapeHtml(truncated)}</span>
+                            <span class="history-item__label history-item__label--${cls}">${item.label}</span>
+                        </li>
+                    `;
+                })
+                .join('');
+
+            // Click handler to reload text
+            historyList.querySelectorAll('.history-item').forEach(el => {
+                el.addEventListener('click', () => {
+                    const idx = parseInt(el.dataset.index);
+                    inputText.value = history[idx].text;
+                    charCount.textContent = `${history[idx].text.length} / 5000`;
+                    inputText.focus();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+            });
+        }
+
+        btnClearHistory.addEventListener('click', () => {
+            history = [];
+            renderHistory();
+        });
+
+        // ============================================================
+        // HELPERS
+        // ============================================================
+        function showError(message) {
+            errorText.textContent = message;
+            errorCard.classList.add('visible');
+        }
+
+        function setLoading(loading) {
+            if (loading) {
+                btnAnalyze.classList.add('btn--loading');
+                btnAnalyze.disabled = true;
+            } else {
+                btnAnalyze.classList.remove('btn--loading');
+                btnAnalyze.disabled = false;
+            }
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
