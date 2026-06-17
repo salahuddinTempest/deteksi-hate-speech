@@ -5,3 +5,4 @@ numpy
 nltk>=3.8
 Sastrawi>=1.0.1
 gunicorn>=21.2.0
+gradio>=4.0.0
