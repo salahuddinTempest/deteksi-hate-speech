@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Sistem Deteksi Hate Speech - Flask Web Application
-Menggunakan model SVM yang sudah dilatih untuk mendeteksi hate speech
-dalam teks Bahasa Indonesia-Inggris campuran.
+Mendukung dua model: SVM (Support Vector Machine) dan Random Forest.
+Teks Bahasa Indonesia-Inggris campuran.
 """
 
 import os
@@ -35,11 +35,73 @@ from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
 # --- Initialize Flask App ---
 app = Flask(__name__)
 
-# --- Load Model (relative path) ---
-print("[STARTUP] Memuat model SVM...", flush=True)
-MODEL_PATH = os.path.join(BASE_DIR, "models", "svm_model_full.joblib")
-model_pipeline = joblib.load(MODEL_PATH)
-print("[STARTUP] Model berhasil dimuat!", flush=True)
+# ============================================================
+# MODEL LOADING — Both SVM and Random Forest pipelines
+# ============================================================
+
+MODELS_DIR = os.path.join(BASE_DIR, "models")
+
+MODEL_REGISTRY = {
+    "svm": {
+        "path": os.path.join(MODELS_DIR, "svm_model_full.joblib"),
+        "label": "SVM",
+        "full_name": "Support Vector Machine",
+        "loaded": None,
+        "available": False,
+    },
+    "rf": {
+        "path": os.path.join(MODELS_DIR, "rf_model_full.joblib"),
+        "label": "Random Forest",
+        "full_name": "Random Forest",
+        "loaded": None,
+        "available": False,
+    },
+}
+
+def load_models():
+    """Load both model pipelines at startup.
+    Each .joblib must be an sklearn Pipeline([TfidfVectorizer, Classifier]).
+    """
+    for key, info in MODEL_REGISTRY.items():
+        if not os.path.exists(info["path"]):
+            print(f"[STARTUP] Model {info['label']} tidak ditemukan di: {info['path']}", flush=True)
+            continue
+
+        try:
+            model_obj = joblib.load(info["path"])
+
+            if not (hasattr(model_obj, "predict") and hasattr(model_obj, "steps")):
+                info["available"] = False
+                print(
+                    f"[STARTUP] Model {info['label']} bukan Pipeline. "
+                    f"Simpan dari Colab: Pipeline([('tfidf', tfidf), ('{key}', model)]). "
+                    f"Dilewati.",
+                    flush=True,
+                )
+                continue
+
+            vectorizer = model_obj.steps[0][1]
+            vocab_size = len(vectorizer.vocabulary_) if hasattr(vectorizer, "vocabulary_") else 0
+            info["loaded"] = model_obj
+            info["available"] = True
+            print(f"[STARTUP] Model {info['label']} OK ({vocab_size} features)", flush=True)
+
+        except Exception as e:
+            info["available"] = False
+            print(f"[STARTUP] Gagal memuat model {info['label']}: {e}", flush=True)
+
+print("[STARTUP] Memuat model...", flush=True)
+load_models()
+
+available_models = [k for k, v in MODEL_REGISTRY.items() if v["available"]]
+if not available_models:
+    raise RuntimeError(
+        "Tidak ada model yang berhasil dimuat. Pastikan file .joblib adalah sklearn Pipeline."
+    )
+
+DEFAULT_MODEL = available_models[0]
+print(f"[STARTUP] Model tersedia: {available_models}. Default: {DEFAULT_MODEL}", flush=True)
+
 
 # --- Lazy-loaded Stemmer (Sastrawi takes ~20s to init) ---
 _stemmer = None
@@ -221,6 +283,34 @@ def preprocess(text):
 
 
 # ============================================================
+# PREDICTION HELPERS
+# ============================================================
+
+def get_confidence(model_pipeline, processed_text, model_key):
+    """
+    Menghitung confidence score berdasarkan tipe model:
+    - SVM: menggunakan decision_function → sigmoid
+    - RF : menggunakan predict_proba → max probability
+    """
+    try:
+        classifier = model_pipeline.steps[-1][1]
+
+        # Random Forest → predict_proba
+        if hasattr(classifier, "predict_proba"):
+            proba = model_pipeline.predict_proba([processed_text])[0]
+            return float(max(proba))
+
+        # SVM linear → decision_function → sigmoid
+        if hasattr(model_pipeline, "decision_function"):
+            decision = model_pipeline.decision_function([processed_text])[0]
+            return float(1 / (1 + np.exp(-abs(decision))))
+
+    except Exception:
+        pass
+    return 0.0
+
+
+# ============================================================
 # FLASK ROUTES
 # ============================================================
 
@@ -232,7 +322,7 @@ def index():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    """API endpoint untuk prediksi hate speech."""
+    """API endpoint untuk prediksi hate speech dengan pilihan model."""
     try:
         data = request.get_json()
         if not data or "text" not in data:
@@ -242,6 +332,17 @@ def predict():
         if not raw_text:
             return jsonify({"error": "Teks tidak boleh kosong"}), 400
 
+        # Pilih model — default ke model pertama yang tersedia
+        requested_model = data.get("model", DEFAULT_MODEL).lower()
+        if requested_model not in MODEL_REGISTRY:
+            return jsonify({"error": f"Model '{requested_model}' tidak dikenal. Gunakan: {list(MODEL_REGISTRY.keys())}"}), 400
+
+        model_info = MODEL_REGISTRY[requested_model]
+        if not model_info["available"]:
+            return jsonify({"error": f"Model '{model_info['label']}' tidak tersedia."}), 503
+
+        model_pipeline = model_info["loaded"]
+
         # Preprocessing
         processed_text = preprocess(raw_text)
 
@@ -250,15 +351,11 @@ def predict():
                 "error": "Teks tidak mengandung kata yang dapat dianalisis setelah preprocessing"
             }), 400
 
-        # Prediksi menggunakan pipeline (TF-IDF + SVM)
+        # Prediksi
         prediction = model_pipeline.predict([processed_text])[0]
 
-        # Confidence score (decision function untuk SVM linear)
-        try:
-            decision = model_pipeline.decision_function([processed_text])[0]
-            confidence = float(1 / (1 + np.exp(-abs(decision))))  # Sigmoid
-        except AttributeError:
-            confidence = 0.0
+        # Confidence score
+        confidence = get_confidence(model_pipeline, processed_text, requested_model)
 
         label_map = {0: "NOT HATE SPEECH", 1: "HATE SPEECH"}
         label = label_map.get(int(prediction), "UNKNOWN")
@@ -270,10 +367,31 @@ def predict():
             "prediction": int(prediction),
             "label": label,
             "confidence": round(confidence * 100, 2),
+            "model_used": requested_model,
+            "model_label": model_info["label"],
+            "model_full_name": model_info["full_name"],
         })
 
     except Exception as e:
         return jsonify({"error": f"Terjadi kesalahan: {str(e)}"}), 500
+
+
+@app.route("/api/models", methods=["GET"])
+def get_models():
+    """Mengembalikan daftar model yang tersedia."""
+    models_list = []
+    for key, info in MODEL_REGISTRY.items():
+        models_list.append({
+            "key": key,
+            "label": info["label"],
+            "full_name": info["full_name"],
+            "available": info["available"],
+        })
+    return jsonify({
+        "models": models_list,
+        "default": DEFAULT_MODEL,
+        "available_keys": available_models,
+    })
 
 
 @app.route("/api/health", methods=["GET"])
@@ -281,7 +399,14 @@ def health():
     """Health check endpoint."""
     return jsonify({
         "status": "ok",
-        "model_loaded": model_pipeline is not None,
+        "models": {
+            key: {
+                "available": info["available"],
+                "label": info["label"],
+            }
+            for key, info in MODEL_REGISTRY.items()
+        },
+        "default_model": DEFAULT_MODEL,
     })
 
 

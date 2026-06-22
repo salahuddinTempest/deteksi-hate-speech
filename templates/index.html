@@ -3,19 +3,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Sistem Deteksi Hate Speech menggunakan algoritma SVM untuk menganalisis teks Bahasa Indonesia-Inggris campuran di media sosial TikTok.">
-    <title>Deteksi Hate Speech — SVM Classifier</title>
+    <meta name="description" content="Sistem Deteksi Hate Speech menggunakan SVM dan Random Forest untuk menganalisis teks Bahasa Indonesia-Inggris campuran di media sosial TikTok.">
+    <title>Deteksi Hate Speech — SVM & Random Forest</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg>">
 </head>
 <body>
-    <!-- Sky clouds — decorative background -->
-    <div class="sky-clouds" aria-hidden="true">
-        <div class="sky-cloud sky-cloud--1"></div>
-        <div class="sky-cloud sky-cloud--2"></div>
-        <div class="sky-cloud sky-cloud--3"></div>
-        <div class="sky-cloud sky-cloud--4"></div>
-        <div class="sky-cloud sky-cloud--5"></div>
+    <!-- Anime sky background -->
+    <div class="anime-sky" aria-hidden="true">
+        <div class="anime-cloud anime-cloud--1">
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+        </div>
+        <div class="anime-cloud anime-cloud--2">
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+        </div>
+        <div class="anime-cloud anime-cloud--3">
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+        </div>
+        <div class="anime-cloud anime-cloud--4">
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+        </div>
+        <div class="anime-cloud anime-cloud--5">
+            <div class="anime-cloud__puff"></div>
+            <div class="anime-cloud__puff"></div>
+        </div>
+        <div class="anime-wisp anime-wisp--1"></div>
+        <div class="anime-wisp anime-wisp--2"></div>
+        <div class="anime-wisp anime-wisp--3"></div>
     </div>
 
     <div class="app-container">
@@ -30,13 +50,23 @@
             <h1 class="header__title">Hate Speech Detector</h1>
             <p class="header__subtitle">
                 Analisis teks untuk mendeteksi ujaran kebencian menggunakan
-                algoritma <strong>Support Vector Machine (SVM)</strong>
+                algoritma <strong>Machine Learning</strong>
             </p>
-            <div class="header__badge">
+            <div class="header__badge" id="header-badge">
                 <span class="header__badge-dot"></span>
-                Model SVM Aktif · TF-IDF Vectorizer
+                <span id="badge-label">Memuat model...</span>
             </div>
         </header>
+
+        <!-- ==================== MODEL SELECTOR ==================== -->
+        <section class="model-selector" id="model-selector" aria-label="Pilih Model">
+            <div class="model-selector__label">Pilih Model Klasifikasi</div>
+            <div class="model-selector__tabs" role="tablist" id="model-tabs">
+                <!-- Tabs populated by JS after fetching /api/models -->
+                <div class="model-selector__loading">Memuat daftar model...</div>
+            </div>
+            <div class="model-selector__desc" id="model-desc"></div>
+        </section>
 
         <!-- ==================== INPUT ==================== -->
         <section class="input-card" id="input-section">
@@ -75,6 +105,9 @@
 
         <!-- ==================== RESULT ==================== -->
         <section class="result-card" id="result-card">
+            <!-- Model Used Badge -->
+            <div class="result-card__model-badge" id="result-model-badge"></div>
+
             <!-- Verdict -->
             <div class="result-card__verdict" id="verdict-banner">
                 <div class="result-card__verdict-icon" id="verdict-icon"></div>
@@ -124,7 +157,7 @@
         <!-- ==================== FOOTER ==================== -->
         <footer class="footer">
             <p class="footer__text">
-                Sistem Deteksi Hate Speech &middot; SVM Classifier &middot;
+                Sistem Deteksi Hate Speech &middot; SVM &amp; Random Forest &middot;
                 Bahasa Indonesia-Inggris Campuran
             </p>
         </footer>
@@ -132,34 +165,124 @@
 
     <script>
         // ============================================================
+        // STATE
+        // ============================================================
+        let selectedModel = null;
+        let availableModels = [];
+        let history = [];
+
+        // ============================================================
         // DOM ELEMENTS
         // ============================================================
-        const inputText = document.getElementById('input-text');
-        const charCount = document.getElementById('char-count');
-        const btnAnalyze = document.getElementById('btn-analyze');
-        const resultCard = document.getElementById('result-card');
-        const errorCard = document.getElementById('error-card');
-        const errorText = document.getElementById('error-text');
-        const verdictBanner = document.getElementById('verdict-banner');
-        const verdictIcon = document.getElementById('verdict-icon');
-        const verdictLabel = document.getElementById('verdict-label');
-        const verdictDesc = document.getElementById('verdict-desc');
+        const inputText       = document.getElementById('input-text');
+        const charCount       = document.getElementById('char-count');
+        const btnAnalyze      = document.getElementById('btn-analyze');
+        const resultCard      = document.getElementById('result-card');
+        const errorCard       = document.getElementById('error-card');
+        const errorText       = document.getElementById('error-text');
+        const verdictBanner   = document.getElementById('verdict-banner');
+        const verdictIcon     = document.getElementById('verdict-icon');
+        const verdictLabel    = document.getElementById('verdict-label');
+        const verdictDesc     = document.getElementById('verdict-desc');
         const confidenceValue = document.getElementById('confidence-value');
-        const confidenceFill = document.getElementById('confidence-fill');
-        const detailOriginal = document.getElementById('detail-original');
+        const confidenceFill  = document.getElementById('confidence-fill');
+        const detailOriginal  = document.getElementById('detail-original');
         const detailProcessed = document.getElementById('detail-processed');
-        const historyList = document.getElementById('history-list');
-        const historyEmpty = document.getElementById('history-empty');
+        const historyList     = document.getElementById('history-list');
         const btnClearHistory = document.getElementById('btn-clear-history');
+        const modelTabs       = document.getElementById('model-tabs');
+        const modelDesc       = document.getElementById('model-desc');
+        const badgeLabel      = document.getElementById('badge-label');
+        const resultModelBadge= document.getElementById('result-model-badge');
 
-        let history = [];
+        // ============================================================
+        // MODEL DESCRIPTIONS
+        // ============================================================
+        const MODEL_DESCRIPTIONS = {
+            svm: 'Support Vector Machine (SVM) dengan TF-IDF Vectorizer. Efektif untuk teks pendek dan data berdimensi tinggi.',
+            rf:  'Random Forest dengan TF-IDF Vectorizer. Ensemble 100 pohon keputusan, robust terhadap noise.',
+        };
+
+        // ============================================================
+        // LOAD MODELS FROM API
+        // ============================================================
+        async function loadModels() {
+            try {
+                const res = await fetch('/api/models');
+                const data = await res.json();
+
+                availableModels = data.models.filter(m => m.available);
+                selectedModel = data.default;
+
+                renderModelTabs(data.models);
+                updateHeaderBadge();
+            } catch (err) {
+                modelTabs.innerHTML = '<div class="model-selector__error">Gagal memuat daftar model.</div>';
+            }
+        }
+
+        function renderModelTabs(models) {
+            modelTabs.innerHTML = '';
+            models.forEach(model => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.id = `model-tab-${model.key}`;
+                btn.className = `model-tab${model.key === selectedModel ? ' model-tab--active' : ''}${!model.available ? ' model-tab--disabled' : ''}`;
+                btn.disabled = !model.available;
+                btn.setAttribute('role', 'tab');
+                btn.setAttribute('aria-selected', model.key === selectedModel ? 'true' : 'false');
+                btn.dataset.key = model.key;
+
+                btn.innerHTML = `
+                    <span class="model-tab__icon">${getModelIcon(model.key)}</span>
+                    <span class="model-tab__name">${model.label}</span>
+                    ${!model.available ? '<span class="model-tab__unavailable">Tidak Tersedia</span>' : ''}
+                `;
+
+                if (model.available) {
+                    btn.addEventListener('click', () => selectModel(model.key));
+                }
+
+                modelTabs.appendChild(btn);
+            });
+
+            updateModelDesc();
+        }
+
+        function selectModel(key) {
+            selectedModel = key;
+            document.querySelectorAll('.model-tab').forEach(btn => {
+                const isActive = btn.dataset.key === key;
+                btn.classList.toggle('model-tab--active', isActive);
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            });
+            updateModelDesc();
+            updateHeaderBadge();
+        }
+
+        function updateModelDesc() {
+            modelDesc.textContent = MODEL_DESCRIPTIONS[selectedModel] || '';
+        }
+
+        function updateHeaderBadge() {
+            const info = availableModels.find(m => m.key === selectedModel);
+            if (info) {
+                badgeLabel.textContent = `Model ${info.label} Aktif · TF-IDF Vectorizer`;
+            }
+        }
+
+        function getModelIcon(key) {
+            if (key === 'svm') {
+                return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>`;
+            }
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`;
+        }
 
         // ============================================================
         // CHARACTER COUNTER
         // ============================================================
         inputText.addEventListener('input', () => {
-            const len = inputText.value.length;
-            charCount.textContent = `${len} / 5000`;
+            charCount.textContent = `${inputText.value.length} / 5000`;
         });
 
         // ============================================================
@@ -178,12 +301,16 @@
         btnAnalyze.addEventListener('click', async () => {
             const text = inputText.value.trim();
 
-            // Hide previous results
             resultCard.classList.remove('visible');
             errorCard.classList.remove('visible');
 
             if (!text) {
                 showError('Silakan masukkan teks terlebih dahulu.');
+                return;
+            }
+
+            if (!selectedModel) {
+                showError('Pilih model terlebih dahulu.');
                 return;
             }
 
@@ -193,7 +320,7 @@
                 const response = await fetch('/predict', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text }),
+                    body: JSON.stringify({ text, model: selectedModel }),
                 });
 
                 const data = await response.json();
@@ -219,9 +346,16 @@
         function displayResult(data) {
             const isHate = data.prediction === 1;
 
+            // Model badge in result
+            resultModelBadge.className = `result-card__model-badge result-card__model-badge--${data.model_used}`;
+            resultModelBadge.innerHTML = `
+                ${getModelIcon(data.model_used)}
+                <span>${data.model_full_name}</span>
+            `;
+
             // Verdict
             verdictBanner.className = `result-card__verdict result-card__verdict--${isHate ? 'hate' : 'safe'}`;
-            
+
             const svgSafe = `<svg class="icon-verdict" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                 <polyline points="22 4 12 14.01 9 11.01"/>
@@ -242,7 +376,6 @@
             confidenceValue.textContent = `${data.confidence}%`;
             confidenceFill.className = `confidence-meter__fill confidence-meter__fill--${isHate ? 'hate' : 'safe'}`;
 
-            // Animate confidence bar
             requestAnimationFrame(() => {
                 confidenceFill.style.width = '0%';
                 requestAnimationFrame(() => {
@@ -257,7 +390,6 @@
             // Show card
             resultCard.classList.add('visible');
 
-            // Scroll to result
             setTimeout(() => {
                 resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }, 100);
@@ -271,11 +403,10 @@
                 text: data.original_text,
                 label: data.label,
                 prediction: data.prediction,
+                model_label: data.model_label,
+                model_used: data.model_used,
             });
-
-            // Keep last 10 items
             if (history.length > 10) history.pop();
-
             renderHistory();
         }
 
@@ -296,18 +427,20 @@
                         <li class="history-item" data-index="${i}" style="animation-delay:${i * 50}ms" title="Klik untuk menganalisis ulang">
                             <span class="history-item__indicator history-item__indicator--${cls}"></span>
                             <span class="history-item__text">${escapeHtml(truncated)}</span>
+                            <span class="history-item__model">${escapeHtml(item.model_label)}</span>
                             <span class="history-item__label history-item__label--${cls}">${item.label}</span>
                         </li>
                     `;
                 })
                 .join('');
 
-            // Click handler to reload text
             historyList.querySelectorAll('.history-item').forEach(el => {
                 el.addEventListener('click', () => {
                     const idx = parseInt(el.dataset.index);
                     inputText.value = history[idx].text;
                     charCount.textContent = `${history[idx].text.length} / 5000`;
+                    // Also switch to the model that was used
+                    if (history[idx].model_used) selectModel(history[idx].model_used);
                     inputText.focus();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 });
@@ -342,6 +475,11 @@
             div.textContent = str;
             return div.innerHTML;
         }
+
+        // ============================================================
+        // INIT
+        // ============================================================
+        loadModels();
     </script>
 </body>
 </html>
