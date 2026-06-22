@@ -565,29 +565,29 @@ display(hasil_split)
 from sklearn.feature_extraction.text import TfidfVectorizer
 import pandas as pd
 
-# TF-IDF Vectorization
-tfidf = TfidfVectorizer()
+# --- TF-IDF untuk SVM (unigram, default) ---
+tfidf_svm = TfidfVectorizer()
 
-# Fit pada data train, transform train dan test
-X_train_tfidf = tfidf.fit_transform(train_df['stemming'])
-X_test_tfidf = tfidf.transform(test_df['stemming'])
+X_train_tfidf_svm = tfidf_svm.fit_transform(train_df['stemming'])
+X_test_tfidf_svm = tfidf_svm.transform(test_df['stemming'])
 
-# Tabel hasil ekstraksi fitur
-hasil_tfidf = pd.DataFrame({
-    'Keterangan': [
-        'Jumlah Fitur',
-        'Dimensi Data Train',
-        'Dimensi Data Test'
-    ],
-    'Nilai': [
-        X_train_tfidf.shape[1],
-        str(X_train_tfidf.shape),
-        str(X_test_tfidf.shape)
-    ]
-})
+print("=== TF-IDF untuk SVM ===")
+print(f"Jumlah Fitur: {X_train_tfidf_svm.shape[1]}")
+print(f"Dimensi Train: {X_train_tfidf_svm.shape}, Test: {X_test_tfidf_svm.shape}")
 
-print("HASIL EKSTRAKSI FITUR TF-IDF")
-display(hasil_tfidf)
+# --- TF-IDF untuk Random Forest (bigram, min_df=6, sublinear_tf) ---
+tfidf_rf = TfidfVectorizer(
+    ngram_range=(1, 2),
+    min_df=6,
+    sublinear_tf=True
+)
+
+X_train_tfidf_rf = tfidf_rf.fit_transform(train_df['stemming'])
+X_test_tfidf_rf = tfidf_rf.transform(test_df['stemming'])
+
+print("\n=== TF-IDF untuk Random Forest ===")
+print(f"Jumlah Fitur: {X_train_tfidf_rf.shape[1]}")
+print(f"Dimensi Train: {X_train_tfidf_rf.shape}, Test: {X_test_tfidf_rf.shape}")
 
 """## Pemodelan Mechine Learning menggunaka SVM dan Random Forest
 
@@ -606,14 +606,14 @@ svm_model = SVC(
     random_state=42
 )
 # Training model
-svm_model.fit(X_train_tfidf, y_train)
+svm_model.fit(X_train_tfidf_svm, y_train)
 
 print("MODEL SVM BERHASIL DILATIH")
 
 from sklearn.metrics import accuracy_score, classification_report
 
 # Prediksi
-y_pred = svm_model.predict(X_test_tfidf)
+y_pred = svm_model.predict(X_test_tfidf_svm)
 
 # Evaluasi
 print("\nHASIL EVALUASI MODEL SVM")
@@ -625,7 +625,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 # Prediksi
-y_pred = svm_model.predict(X_test_tfidf)
+y_pred = svm_model.predict(X_test_tfidf_svm)
 
 # Confusion Matrix
 cm = confusion_matrix(y_test, y_pred)
@@ -651,14 +651,14 @@ from sklearn.pipeline import Pipeline
 
 # 1. Gabungkan Vectorizer dan SVM menjadi satu kesatuan (Pipeline)
 svm_pipeline = Pipeline([
-    ('tfidf', tfidf),
+    ('tfidf', tfidf_svm),
     ('svm', svm_model)
 ])
 
 # 2. Simpan Pipeline-nya menjadi file baru
-dump(svm_pipeline, "/content/drive/MyDrive/project_hs/models/svm_pipeline_full.joblib")
+dump(svm_pipeline, "/content/drive/MyDrive/project_hs/models/svm_model_full.joblib")
 
-print("Pipeline SVM utuh disimpan di project_hs/models/svm_pipeline_full.joblib ✅")
+print("Pipeline SVM utuh disimpan di project_hs/models/svm_model_full.joblib ✅")
 
 """### model Random Forest"""
 
@@ -670,14 +670,14 @@ rf_model = RandomForestClassifier(
     random_state=42
 )
 # Training model
-rf_model.fit(X_train_tfidf, y_train)
+rf_model.fit(X_train_tfidf_rf, y_train)
 
 print("MODEL RANDOM FOREST BERHASIL DILATIH")
 
 from sklearn.metrics import accuracy_score, classification_report
 
 # Prediksi
-y_pred_rf = rf_model.predict(X_test_tfidf)
+y_pred_rf = rf_model.predict(X_test_tfidf_rf)
 
 # Evaluasi
 print("\nHASIL EVALUASI MODEL RANDOM FOREST")
@@ -704,22 +704,29 @@ plt.show()
 # simpan hasil rf
 from joblib import dump
 import os
+from sklearn.pipeline import Pipeline
 
 # Membuat folder models jika belum ada
 os.makedirs("/content/drive/MyDrive/project_hs/models", exist_ok=True)
 
-# Simpan model SVM
-dump(rf_model,"/content/drive/MyDrive/project_hs/models/rf_model_full.joblib")
+# 1. Gabungkan Vectorizer dan RF menjadi satu kesatuan (Pipeline)
+rf_pipeline = Pipeline([
+    ('tfidf', tfidf_rf),
+    ('rf', rf_model)
+])
 
-print("Model SVM disimpan di project_hs/models/rf_model_full.joblib ✅")
+# 2. Simpan Pipeline-nya menjadi file baru
+dump(rf_pipeline, "/content/drive/MyDrive/project_hs/models/rf_model_full.joblib")
+
+print("Pipeline RF utuh disimpan di project_hs/models/rf_model_full.joblib ✅")
 
 """## Evalusi perbandingan Model"""
 
 # Prediksi SVM
-y_pred_svm = svm_model.predict(X_test_tfidf)
+y_pred_svm = svm_model.predict(X_test_tfidf_svm)
 
 # Prediksi Random Forest
-y_pred_rf = rf_model.predict(X_test_tfidf)
+y_pred_rf = rf_model.predict(X_test_tfidf_rf)
 
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
 import pandas as pd
